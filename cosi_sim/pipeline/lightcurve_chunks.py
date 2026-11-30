@@ -211,3 +211,116 @@ def write_chunks(source_file, lc_dir, ori_file, num_chunks, out_dirs, t_shift=0.
     return {"chunks": len(bounds) - 1, "start": float(bounds[0]), "stop": float(bounds[-1]),
             "photons_per_cm2": float(total), "fluxes": fluxes,
             "lengths": [float(v) for v in np.diff(bounds)]}
+
+
+# ---------------------------------------------------------------------------
+# Time chunks for repeating light curves
+# ---------------------------------------------------------------------------
+#
+# cosima starts a source with a light curve at the light curve's first time stamp, not at the
+# start of the orientation file. A repeating light curve that starts at 0 would therefore emit
+# from 0 in every chunk (with the orientation clamped to the chunk's first row). So each chunk
+# gets its own light curve that starts at the chunk start, with the same phase, and its own time
+# origin (the chunk start), so the times in the chunk files stay small: a period written at
+# ~1e7 s would carry an error of ~1e-9 s, which adds up over the many repeats in a chunk, and
+# cosima's search for the next photon time loses precision at large times.
+#   * period shorter than the chunk: one period, starting at the chunk start, still repeating
+#     (the mean over a period is unchanged, so the Flux is unchanged);
+#   * period at least as long as the chunk: the light curve over the chunk, not repeating, with
+#     Flux x (mean over the chunk) / (mean over the period), as for light curves that do not repeat.
+# The simulated times of a chunk are shifted back by t_ref + chunk start.
+
+def periodic_points(curve, phase, length, step=1e-7):
+    """Knots (from 0) and values of the repeated light curve over [0, length], where 0 is at
+    `phase` seconds after a start of the light curve. Built from shifted copies of the original
+    points; where the last and first values differ (a jump at each repeat), the next period
+    starts `step` seconds after the previous one ends."""
+    period = curve.x[-1] - curve.x[0]
+    rel = curve.x - curve.x[0]
+    xs, ys = [], []
+    for m in range(int(np.ceil((length + phase) / period)) + 1):
+        sx = rel - phase + m * period
+        lo, hi = max(0.0, sx[0]), min(length, sx[-1])
+        if hi <= lo:
+            continue
+        inside = (sx > lo) & (sx < hi)
+        px = np.concatenate([[lo], sx[inside], [hi]])
+        py = np.concatenate([[np.interp(lo, sx, curve.y)], curve.y[inside], [np.interp(hi, sx, curve.y)]])
+        if xs and px[0] <= xs[-1][-1]:                 # where this period meets the previous one
+            if py[0] == ys[-1][-1]:
+                px, py = px[1:], py[1:]
+            else:
+                px = px.copy()
+                px[0] = xs[-1][-1] + step
+                if len(px) > 1 and px[1] <= px[0]:
+                    px, py = px[1:], py[1:]
+        xs.append(px)
+        ys.append(py)
+    return np.concatenate(xs), np.concatenate(ys)
+
+
+def repeating_components(source_file, lc_dir):
+    """{name: {"flux", "lightcurve"}} for the components with a repeating light curve."""
+    comps = {}
+    with open(source_file) as f:
+        lines = [l for l in f if not l.lstrip().startswith("#")]
+    fluxes = {}
+    for line in lines:
+        m = FLUX.match(line.rstrip("\n"))
+        if m:
+            fluxes[m.group(2)] = float(m.group(4))
+    for line in lines:
+        m = LIGHTCURVE.match(line)
+        if m and m.group(2).lower() == "true":
+            if m.group(1) not in fluxes:
+                raise LightCurveError("%s: repeating light curve but no Flux keyword" % m.group(1))
+            path = m.group(3) if os.path.isabs(m.group(3)) else os.path.join(lc_dir, m.group(3))
+            comps[m.group(1)] = {"flux": fluxes[m.group(1)], "lightcurve": path}
+    if not comps:
+        raise LightCurveError("no repeating light curve in %s" % source_file)
+    return comps
+
+
+def write_repeating_chunks(source_file, lc_dir, chunks, out_dirs):
+    """Write Sources/ (source file and light curves) of each chunk [a, b] for repeating light curves,
+    in times t - a (the chunk start is the chunk's time origin).
+
+    chunks: list of (a, b), in the time frame of the light curves; out_dirs(k): chunk directory.
+    Returns a summary: per component the period, how it was split, and the flux per chunk.
+    """
+    comps = repeating_components(source_file, lc_dir)
+    curves = {n: Curve(*read_points(c["lightcurve"])) for n, c in comps.items()}
+    text = open(source_file).read()
+    summary = {n: {"period": float(cv.x[-1] - cv.x[0]), "fluxes": []} for n, cv in curves.items()}
+    for k, (a, b) in enumerate(chunks):
+        d = out_dirs(k)
+        os.makedirs(os.path.join(d, "Sources"), exist_ok=True)
+        new = text
+        for n, c in comps.items():
+            cv = curves[n]
+            period = cv.x[-1] - cv.x[0]
+            phase = float(np.mod(a - cv.x[0], period))
+            if period < b - a:                     # one period from the chunk start, repeating
+                x, y = periodic_points(cv, phase, period)
+                repeats, flux = "true", c["flux"]
+                summary[n]["split"] = "one period per chunk, starting at the chunk start (repeating)"
+            else:                                  # the chunk, not repeating
+                x, y = periodic_points(cv, phase, b - a)
+                repeats = "false"
+                mean = np.sum(np.diff(x) * (y[1:] + y[:-1]) / 2) / (x[-1] - x[0])
+                flux = c["flux"] * mean / cv.mean
+                summary[n]["split"] = "light curve over each chunk (not repeating)"
+            lc_path = os.path.join(d, "Sources", os.path.basename(c["lightcurve"]))
+            with open(lc_path, "w") as f:
+                f.write("IP LINLIN\n")
+                f.writelines("DP %r %r\n" % (float(u), float(v)) for u, v in zip(x, y))
+                f.write("EN\n")
+            summary[n]["fluxes"].append(flux)
+            out_flux = flux if flux > 0 else NO_EMISSION_FLUX
+            new = re.sub(r"^(\s*%s\.Flux\s+)\S+" % re.escape(n), lambda m: m.group(1) + "%.9e" % out_flux,
+                         new, count=1, flags=re.M)
+            new = re.sub(r"^(\s*%s\.Lightcurve\s+File\s+)\S+(\s+)\S+" % re.escape(n),
+                         lambda m: m.group(1) + repeats + m.group(2) + lc_path, new, count=1, flags=re.M)
+        with open(os.path.join(d, "Sources", os.path.basename(source_file)), "w") as f:
+            f.write(new)
+    return summary

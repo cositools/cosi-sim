@@ -36,8 +36,9 @@ Modes (chosen automatically):
           event is in the Compton (germanium) data as well.
     time  everything else: the exposure split into num_sims time chunks
           (cosi_sim.pipeline.make_orientation_bins, as run_parallel_sims.py).
-          A repeating light curve keeps the full light curve and the Flux in every chunk;
-          cosima keeps the phase continuous across chunks (the light curve must start at 0).
+          A repeating light curve gets a light curve per chunk that starts at the chunk start
+          with the right phase (one period, or the light curve over the chunk if the period
+          is longer), and each such chunk runs in times from its own start.
           A light curve that does not repeat is cut into the chunks
           (cosi_sim.pipeline.lightcurve_chunks): each chunk gets its own light curve and
           flux (Flux x chunk mean / mean of the light curve), and the chunks are chosen
@@ -76,7 +77,7 @@ import yaml
 import cosi_sim
 from cosi_sim.pipeline.sim_setup import Setup
 from cosi_sim.pipeline.make_orientation_bins import make_bins
-from cosi_sim.pipeline.lightcurve_chunks import LightCurveError, write_chunks
+from cosi_sim.pipeline.lightcurve_chunks import LightCurveError, write_chunks, write_repeating_chunks
 from cosi_sim.pipeline.time_reference import (check_lightcurves, lightcurve_time_range, lightcurves,
                                              orientation_time_range, read_time_reference,
                                              write_shifted_orientation)
@@ -451,6 +452,7 @@ def source_env(env_script):
     return "cd %s\nsource %s\n" % (env_dir, env_file)
 
 
+CHUNK_TIME_OFFSET = "time_offset.txt"     # in a sim directory: the time to add to the simulated times
 ACS_PRE_TRIGGER_MODE = "EveryEventWithHits"     # acs mode: keep events with hits only in the BGO shields
 
 
@@ -470,9 +472,14 @@ def run_sims_py(cfg, t_ref, file_name, chunk_sources=False, revan=True, pre_trig
             + "# cosima prints a line at every repeat of a repeating light curve (MFunction::FindX):\n"
             "instance.run_cosima(seed=seed, drop_lines=[\"New Modulo\"])\n")
     if t_ref is not None:
-        text += ("\n# Shift the sim times back to absolute times (the run used t - t_ref):\n"
-                 "instance.modify_sim_times(\"%s.inc1.id1.sim.gz\", %r)\n"
-                 "instance.name = \"fixed_times\"\n\n" % (file_name, t_ref))
+        text += ("\n# Shift the sim times back to absolute times (the run used t - t_ref; a chunk with its\n"
+                 "# own time origin has the offset in %s):\n"
+                 "t_offset = %r\n"
+                 "if os.path.exists(%r):\n"
+                 "    t_offset = float(open(%r).read())\n"
+                 "instance.modify_sim_times(\"%s.inc1.id1.sim.gz\", t_offset)\n"
+                 "instance.name = \"fixed_times\"\n\n"
+                 % (CHUNK_TIME_OFFSET, t_ref, CHUNK_TIME_OFFSET, CHUNK_TIME_OFFSET, file_name))
     if revan:
         text += ("revan_geo = %s\n"
                  "instance.run_revan(geo_file=revan_geo)\n" % json.dumps(cfg["revan_geometry"]))
@@ -569,7 +576,7 @@ def write_job_scripts(run_dir, cfg, state):
            "# cosipy and copy of the final file. Safe to rerun by hand.\n")
         + "cd %s\n" % run_dir
         + "%s %s finish %s\n" % (cfg["orchestrator_python"], os.path.join(AUTOMATION_DIR, "run_pipeline.py"), run_dir))
-    files["run_sims.py"] = run_sims_py(cfg, state.get("t_ref"), state["file_name"], bool(state.get("lightcurve_chunks")),
+    files["run_sims.py"] = run_sims_py(cfg, state.get("t_ref"), state["file_name"], bool(state.get("lightcurve_chunks") or state.get("repeating_lightcurve_time_chunks")),
                                        revan=state["mode"] != "acs",
                                        pre_trigger_mode=ACS_PRE_TRIGGER_MODE if state["mode"] == "acs" else None)
     if state["mode"] != "acs" and not state.get("component"):
@@ -915,6 +922,26 @@ def setup_source(src, mode, cfg, template_text, template, force=False, dry_run=F
             write_combined_tra(run_dir, state)
         if mode == "time" and not lc_chunks:
             os.rmdir(os.path.join(run_dir, "Orientation_Bins"))
+        if repeating_time:
+            # cosima starts a light curve at its first time stamp, so each chunk gets light curves
+            # that start at the chunk start (lightcurve_chunks.write_repeating_chunks):
+            # Each chunk runs in times t - (t_ref + chunk start): orientation and light curves from 0.
+            sims = os.path.join(run_dir, "Simulations")
+            ranges = [orientation_time_range(os.path.join(sims, "sim_%d" % i, "GalacticScan.ori")) for i in range(njobs)]
+            try:
+                rep = write_repeating_chunks(os.path.join(run_dir, "Sources", name + ".source"),
+                                             os.path.join(run_dir, "Sources"), ranges,
+                                             lambda k: os.path.join(sims, "sim_%d" % k))
+            except (LightCurveError, OSError) as err:
+                raise SetupError("repeating light-curve time chunks: %s" % err)
+            for i, (a, _) in enumerate(ranges):
+                d = os.path.join(sims, "sim_%d" % i)
+                ori = os.path.join(d, "GalacticScan.ori")
+                write_shifted_orientation(ori, ori + ".tmp", a)
+                os.replace(ori + ".tmp", ori)
+                with open(os.path.join(d, CHUNK_TIME_OFFSET), "w") as f:
+                    f.write("%r\n" % ((t_ref or 0.0) + a))
+            state["repeating_chunks"] = {n: {"period": v["period"], "split": v["split"]} for n, v in rep.items()}
     save_state(run_dir, state)
 
     msg = "%-50s %-5s %5d job%s -> %s" % (src + (" [%s]" % component if component else ""), mode, njobs,
@@ -929,7 +956,8 @@ def setup_source(src, mode, cfg, template_text, template, force=False, dry_run=F
     if flux_note:
         msg += "\n    " + flux_note
     if repeating_time:
-        msg += "\n    repeating light curve: time chunks with the full light curve and the unchanged Flux in every chunk"
+        for n, v in state["repeating_chunks"].items():
+            msg += "\n    repeating light curve %s (period %.6g s): %s" % (n, v["period"], v["split"])
     if mode == "acs":
         msg += "\n    PreTriggerMode %s (BGO-only events kept); no revan; product: the .sim.gz file" % ACS_PRE_TRIGGER_MODE
     if t_ref is not None:
