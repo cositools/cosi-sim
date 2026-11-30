@@ -113,6 +113,7 @@ def load_config(path):
     cfg.setdefault("grb_orientation_file", None)
     cfg.setdefault("grb_time_reference", None)
     cfg.setdefault("particle_germanium", False)
+    cfg.setdefault("particle_event_jobs", 100)
     cfg.setdefault("scratch_root", None)
     if cfg.get("bgo_geometry_file"):
         print("NOTE: bgo_geometry_file is no longer used: acs runs use the geometry of the inputs template "
@@ -374,6 +375,38 @@ def normed_orientation(template_ori, t_ref, sim_root, dry_run=False):
     return path
 
 
+def is_particle_event(src):
+    return any(p.startswith("ParticleEvents") for p in src.split("/")[:-1])
+
+
+def scale_intensities(sources_dir, n):
+    """Divide every .Flux and the intensities (AP values) of every beam file of the copied
+    source files by n (flux chunks of a particle event: intensity in the beam file)."""
+    changes = []
+    for path in sorted(glob.glob(os.path.join(sources_dir, "*.source"))):
+        for line in active_lines(path):
+            split = line.split()
+            if len(split) >= 3 and split[0].endswith(".Beam") and split[1] == "FarFieldNormalizedEnergyBeamFluxFunction":
+                beam = split[2] if os.path.isabs(split[2]) else os.path.join(sources_dir, split[2])
+                lines = open(beam).readlines()
+                n_ap = 0
+                for k, l in enumerate(lines):
+                    t = l.split()
+                    if t and t[0] == "AP":
+                        lines[k] = "%s %.6e\n" % (" ".join(t[:-1]), float(t[-1]) / n)
+                        n_ap += 1
+                with open(beam, "w") as f:
+                    f.writelines(lines)
+                changes.append({"file": os.path.basename(beam), "keyword": split[0], "values": n_ap})
+    try:
+        changes += scale_fluxes(sources_dir, n)
+    except SetupError:
+        pass                                   # no Flux keyword (local events: intensity in the beam file)
+    if not changes:
+        raise SetupError("no .Flux keyword or beam file intensity found in %s" % sources_dir)
+    return changes
+
+
 def scale_fluxes(sources_dir, num_sims):
     """Divide every .Flux in the copied source files by num_sims (flux chunks)."""
     changes = []
@@ -505,15 +538,15 @@ def write_job_scripts(run_dir, cfg, state):
     slurm = cfg["slurm"]
     name = state["source_name"]
     files = {}
-    if state["mode"] in ("grb", "acs"):
+    if state["mode"] in ("grb", "acs") and state["njobs"] == 1:
         files["grb_job.sh"] = (
             sbatch_header(cfg, name, slurm["grb_time"], slurm["grb_mem"], "sim_KIND.%j")
             + "\n#The MEGAlib environment first needs to be sourced:\n" + source_env(cfg["megalib_env"])
             + "\n#Run the simulation in the source directory:\n"
             + "cd %s\nexport MPLBACKEND=Agg\n%s\n" % (run_dir, watched(cfg, run_dir, "python run_sims.py")))
     else:
-        mode_time = slurm["flux_time"] if state["mode"] == "flux" else slurm["sim_time"]
-        mode_mem = slurm["flux_mem"] if state["mode"] == "flux" else slurm["sim_mem"]
+        kind = {"flux": "flux", "grb": "grb", "acs": "grb"}.get(state["mode"], "sim")   # wall time and memory
+        mode_time, mode_mem = slurm[kind + "_time"], slurm[kind + "_mem"]
         jitter = int(slurm["start_jitter"] or 0)
         files["slurm_array_job.sh"] = (
             sbatch_header(cfg, name, mode_time, mode_mem, "sim_KIND.%A_%a", "0-%d" % (state["njobs"] - 1))
@@ -819,6 +852,10 @@ def setup_source(src, mode, cfg, template_text, template, force=False, dry_run=F
         keep_component(os.path.join(run_dir, "Sources", name + ".source"), component, source_components(lib_file))
 
     flux_scaling = scale_fluxes(os.path.join(run_dir, "Sources"), num_sims) if mode == "flux" else []
+    # Particle events: flux chunks of the whole event (intensity / particle_event_jobs per job):
+    burst_chunks = int(cfg["particle_event_jobs"] or 1) if single and is_particle_event(src) else 1
+    if burst_chunks > 1:
+        flux_scaling = scale_intensities(os.path.join(run_dir, "Sources"), burst_chunks)
 
     # Number of jobs (time chunks get one more if the orientation file does not divide evenly):
     extra_files, lc_chunks = None, None
@@ -852,7 +889,7 @@ def setup_source(src, mode, cfg, template_text, template, force=False, dry_run=F
     elif mode == "flux":
         njobs = num_sims
     else:
-        njobs = 1
+        njobs = burst_chunks
 
     label = (cfg["grb_output_label"] if mode == "grb" else cfg["output_label"]).format(source=name)
     if mode == "acs" or component:
@@ -872,9 +909,10 @@ def setup_source(src, mode, cfg, template_text, template, force=False, dry_run=F
         "history": ["%s  set up (%s mode, %d job%s)" % (now(), mode, njobs, "s" if njobs > 1 else "")],
     }
     write_job_scripts(run_dir, cfg, state)
-    if not single:
+    if njobs > 1 or not single:
         make_sim_dirs(run_dir, state, extra_files)
-        write_combined_tra(run_dir, state)
+        if mode != "acs":
+            write_combined_tra(run_dir, state)
         if mode == "time" and not lc_chunks:
             os.rmdir(os.path.join(run_dir, "Orientation_Bins"))
     save_state(run_dir, state)
@@ -882,8 +920,9 @@ def setup_source(src, mode, cfg, template_text, template, force=False, dry_run=F
     msg = "%-50s %-5s %5d job%s -> %s" % (src + (" [%s]" % component if component else ""), mode, njobs,
                                             "s" if njobs > 1 else " ", run_dir)
     if flux_scaling:
-        msg += "\n    flux / %d: %s" % (num_sims, ", ".join(
-            "%s %.4g -> %.4g" % (c["keyword"], c["flux"], c["scaled"]) for c in flux_scaling))
+        msg += "\n    flux / %d: %s" % (njobs, ", ".join(
+            "%s %.4g -> %.4g" % (c["keyword"], c["flux"], c["scaled"]) if "flux" in c else
+            "%s intensities (%d values in %s)" % (c["keyword"], c["values"], c["file"]) for c in flux_scaling))
     if lc_chunks:
         msg += ("\n    light curve: %d time chunks with equal expected photons over [%.1f, %.1f] s; "
                 "flux of each chunk from the light curve" % (lc_chunks["chunks"], lc_chunks["start"], lc_chunks["stop"]))
