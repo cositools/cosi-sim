@@ -66,6 +66,10 @@ grb_time_reference: null
 # <sim_root>/<class>_Ge/), so it is in the germanium data too.
 particle_germanium: false
 
+# Particle events are split into this many flux chunks (each job: the whole event at
+# 1/particle_event_jobs of the intensity, ACS and germanium runs). 1 = one job per event.
+particle_event_jobs: 100
+
 # Optional: rename library categories to simulation class directories,
 # e.g. {"Al26": "Nucleosynthesis", "Fe60": "Nucleosynthesis"}.
 class_map: {}

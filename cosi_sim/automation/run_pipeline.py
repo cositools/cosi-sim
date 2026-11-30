@@ -75,7 +75,7 @@ ACS_STEPS = ["check", "copy"]
 COMPONENT_STEPS = ["check"]                              # a component of a split source
 COMBINED_STEPS = ["merge", "mimrec", "plots", "cosipy", "copy"]   # the run combining the components
 LOG_LIMIT_MARKER = "log_limit_exceeded.txt"              # written in Output/ by watch_logs.py
-SINGLE_JOB_MODES = ("grb", "acs")      # one simulation job in the run directory
+SINGLE_JOB_MODES = ("grb", "acs")      # one simulation job in the run directory (unless split in flux chunks)
 AUTOMATION_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -105,7 +105,7 @@ def save_state(run_dir, state):
 TOUCHED_SIM_ROOTS = set()
 STATUS_FILE = "pipeline_status.txt"
 PROBLEM_STAGES = ("error", "post_not_submitted", "cancelled")       # and every failed_* stage
-ACTIVE_STAGES = ("waiting", "submitted", "resubmitted", "checking", "components", "merge", "mimrec", "plots", "cosipy")
+ACTIVE_STAGES = ("waiting", "submitted", "resubmitted", "checking", "components", "merge", "merging", "mimrec", "plots", "cosipy")
 
 
 def sim_root_of(run_dir):
@@ -261,12 +261,17 @@ def component_states(state):
     return [load_state(d) for d in state.get("components", [])]
 
 
+def single_job(state):
+    """One simulation job in the run directory (GRBs; particle events not split in flux chunks)."""
+    return state["mode"] in SINGLE_JOB_MODES and state.get("njobs", 1) == 1
+
+
 def sim_output_dirs(state):
     """(index, Output directory) for every sim of this source."""
     run_dir = state["run_dir"]
     if is_combined(state):
         return []
-    if state["mode"] in SINGLE_JOB_MODES:
+    if single_job(state):
         return [(0, os.path.join(run_dir, "Output"))]
     return [(i, os.path.join(run_dir, "Simulations", "sim_%d" % i, "Output"))
             for i in range(state["njobs"])]
@@ -431,7 +436,7 @@ def submit_sim_jobs(state, indices=None, depend_on=None, dry_run=False, note=Non
     dep = ["--dependency=afterany:%s" % depend_on] if depend_on else []
     if not dry_run:
         clear_sim_outputs(state, indices)
-    if state["mode"] in SINGLE_JOB_MODES:
+    if single_job(state):
         sim_id = sbatch(dep + ["grb_job.sh"], run_dir, dry_run)
     else:
         sim_id = sbatch(dep + ["--array=%s" % array_spec(state, indices), "slurm_array_job.sh"],
@@ -876,7 +881,7 @@ def _finish(args):
             if not args.no_resubmit and attempt < retries:
                 # Record the attempt before submitting, so the new post job sees it:
                 commit(attempt=attempt + 1, stage="resubmitted")
-                indices = None if state["mode"] in SINGLE_JOB_MODES else failed
+                indices = None if single_job(state) else failed
                 try:
                     sim_id, post_id = submit_sim_jobs(state, indices=indices, note=compress_ranges(failed))
                 except SubmitError as err:
@@ -901,15 +906,20 @@ def _finish(args):
         commit(stage="done", message="component done; events are combined in %s" % state["combine_into"])
         return combine_if_ready(state["combine_into"])
 
-    # acs mode: copy the .sim.gz file
+    # acs mode: copy the .sim.gz file (flux chunks: merged into one file, in time order)
     if state["mode"] == "acs" and "copy" in todo:
-        sim = os.path.join(run_dir, "Output", "%s.inc1.id1.sim.gz" % state["sim_name"])
         dest_dir = state["acs_products_dir"]
         os.makedirs(dest_dir, exist_ok=True)
         dest = os.path.join(dest_dir, "%s.inc1.id1.sim.gz" % state["source_name"])
         if os.path.exists(dest):
             print("NOTE: overwriting %s" % dest)
-        shutil.copy2(sim, dest)
+        sims = [os.path.join(out, "%s.inc1.id1.sim.gz" % state["sim_name"]) for _, out in sim_output_dirs(state)]
+        if len(sims) == 1:
+            shutil.copy2(sims[0], dest)
+        else:
+            commit(stage="merging")
+            n = merge_sim_files(sims, dest)
+            commit(message="merged %d flux chunks (%d events) into one time-ordered sim file" % (len(sims), n))
         completed.append("copy")
         commit(message="done: %s" % dest, final_file=dest, completed=list(completed), stage="done")
         return 0
@@ -984,6 +994,78 @@ def _finish(args):
     elif state.get("stage") == "plots" and state.get("final_file"):
         commit(stage="done")                   # finished earlier; only the plots were (re)made
     return 0
+
+
+class SimFileReader:
+    """Reads a cosima .sim(.gz) file: header lines, then events (SE blocks) in file order, then TE/TS."""
+
+    def __init__(self, path):
+        self.f = gzip.open(path, "rt") if path.endswith(".gz") else open(path)
+        self.header, self.pending, self.te, self.ts = [], None, None, 0
+        for line in self.f:
+            if line.startswith("SE"):
+                self.pending = line
+                break
+            if line.startswith("EN"):          # no events
+                self._footer()
+                break
+            self.header.append(line)
+
+    def _footer(self):
+        for line in self.f:
+            split = line.split()
+            if len(split) == 2 and split[0] == "TE":
+                self.te = float(split[1])
+            elif len(split) == 2 and split[0] == "TS":
+                self.ts = int(split[1])
+
+    def events(self):
+        """(time, lines) per event; the time is the TI line of the event."""
+        block, t = [], None
+        line = self.pending
+        while line:
+            if line.startswith("SE") or line.startswith("EN"):
+                if block:
+                    yield t, block
+                block, t = [], None
+                if line.startswith("EN"):
+                    self._footer()
+                    break
+            if line.strip():
+                block.append(line)
+                if line.startswith("TI "):
+                    t = float(line.split()[1])
+            line = self.f.readline()
+        self.f.close()
+
+
+def merge_sim_files(paths, dest):
+    """Merge the .sim.gz files of flux chunks into one, events in time order (each file is
+    in time order already), with new event IDs and the total number of simulated events (TS)."""
+    import heapq
+    readers = [SimFileReader(p) for p in paths]
+    streams = [((t if t is not None else float("inf"), k, block) for t, block in r.events())
+               for k, r in enumerate(readers)]
+    tmp = dest + ".tmp"
+    n = 0
+    with gzip.open(tmp, "wt") as out:
+        out.writelines(readers[0].header)
+        out.write("# Merged from %d flux chunks (intensity / %d each) by the cosi-sim automation\n"
+                  % (len(paths), len(paths)))
+        for _, _, block in heapq.merge(*streams):
+            n += 1
+            for line in block:
+                if line.startswith("ID "):
+                    split = line.split()
+                    line = "ID %d %s\n" % (n, " ".join(split[2:])) if len(split) > 2 else "ID %d\n" % n
+                out.write(line)
+        out.write("EN\n\n\n")
+        te = [r.te for r in readers if r.te is not None]
+        if te:
+            out.write("TE %s\n" % repr(max(te)))
+        out.write("TS %d\n" % sum(r.ts for r in readers))
+    os.replace(tmp, dest)
+    return n
 
 
 def write_combined_list(state, comps):
@@ -1080,7 +1162,7 @@ def cmd_resubmit(args):
     if not failed and not args.all:
         print("No failed sims. To continue the post-processing run: run_pipeline.py finish %s" % run_dir)
         return 0
-    indices = None if (args.all or state["mode"] in SINGLE_JOB_MODES) else failed
+    indices = None if (args.all or single_job(state)) else failed
     what = "all sims" if indices is None else compress_ranges(failed)
     if not args.dry_run:
         # Automatic retries start again:
