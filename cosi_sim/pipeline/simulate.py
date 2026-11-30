@@ -245,47 +245,17 @@ class Simulate:
         this_file = "Output/" + filename
         new_file = "Output/fixed_times.inc1.id1.sim"
 
-        # Open new file for writing:
-        g = open(new_file,"w")
-
-        # Read through sim file and fix times:
-        if this_file.endswith(".gz"):
-            f = gzip.open(this_file,"rt")
-
-        if this_file.endswith(".sim"):
-            f = open(this_file,"r")
-
-        i = 0
-        j = 0
-        while True:
-
-            this_line = f.readline().strip()
-
-            i += 1
-
-            if len(this_line) == 0:
-                g.write(this_line+"\n")
-
-            if this_line:
-
-                split = this_line.split()
-                if split[0] in ("TI", "TB", "TE") and len(split) == 2:
-                    new_time = str(float(split[1]) + time_constant)
-                    g.write("%s %s\n" %(split[0], new_time))
+        # Shift every time stamp; read to the end of the file, so the
+        # footer (EN, TE, TS) is kept:
+        opener = gzip.open if this_file.endswith(".gz") else open
+        with opener(this_file, "rt") as f, open(new_file, "w") as g:
+            for line in f:
+                split = line.split()
+                if len(split) == 2 and split[0] in ("TI", "TB", "TE"):
+                    g.write("%s %s\n" % (split[0], str(float(split[1]) + time_constant)))
                 else:
-                    g.write(this_line+"\n")
+                    g.write(line.rstrip("\n") + "\n")
 
-                if this_line.split()[0] == "TS":
-                    break
-
-            if not this_line:
-                if i > 100:
-                    j += 1
-                    if j > 1:
-                        break
-
-        g.close()
-        f.close()
         os.system("gzip %s -f" %new_file)
 
         return
