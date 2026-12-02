@@ -11,6 +11,7 @@ Cosima sources for magnetospheric particle events, from the COSI GRB group, for 
 
 - `make_particle_templates.py`: the source builders (`build_local`, `build_distant`), and a template library for fixed rocking states (`python make_particle_templates.py --out <dir>`; not needed for DC5).
 - `place_events.py`: draws a population, places it on the DC5 orientation, builds every event for the attitude at its time, writes one cosi-sim source directory per event and the truth catalog `events.csv`, and prepares the inputs in t − t_ref. Usage is in its docstring and in `DC5/sources/ParticleEvents/README.md`.
+- `check_particle_events.py`: checks simulated events against their inputs: the electrons' arrival directions (detector frame) and energies against the beam file, and the event times against the light curve, with plots. `check <run_dir>` reads the time-fixed `.sim` files of a run (the ACS runs keep them; the germanium runs delete them after revan); those keep only events with hits, so only the times are tested strictly. `make-test <run_dir>` writes a short cosima run that stores every electron (`PreTriggerMode Everything`) for a strict test of directions and energies (`check ... --all-events`).
 - `run_pilot.py`: the ACS pilot. Simulates templates with the DC3 mass model in BGO-readout mode and converts the hits to ACS gamma (80–2000 keV) and >2 MeV rates per panel.
 
 ## Conventions
