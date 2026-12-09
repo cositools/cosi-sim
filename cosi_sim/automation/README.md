@@ -45,7 +45,7 @@ The mode is chosen from the library source file:
 
 | Mode | When | Simulation | Notes |
 |---|---|---|---|
-| `time` | every source that is not a burst or particle event | `num_sims` time chunks, one array task each | orientation bins from `cosi_sim.pipeline.make_orientation_bins`, as `run_parallel_sims.py` (+1 chunk if the orientation file does not divide evenly). Light curves: see [Light curves](#light-curves) |
+| `time` | every source that is not a burst or particle event (solar flares included) | `num_sims` time chunks, one array task each | orientation bins from `cosi_sim.pipeline.make_orientation_bins`, as `run_parallel_sims.py` (+1 chunk if the orientation file does not divide evenly). Light curves: see [Light curves](#light-curves) |
 | `flux` | only if given in the source list, or for a repeating light curve whose time chunks cannot work (setup says why) | `num_sims` runs of the full exposure | every `.Flux` in the copied source file is divided by `num_sims` (the library file is not changed) |
 | `grb` | source under a `GRBs/` category | one job | uses the `*_normed.ori` in the source directory |
 | `acs` | source under a `ParticleEvents*` category | one job | as `grb`, with `PreTriggerMode EveryEventWithHits` and no revan; see [Particle events](#particle-events-acs) |
@@ -73,7 +73,7 @@ Particle events are bright (many electrons, each tracked through the spacecraft)
 ## Light curves
 
 **Times relative to t_ref.** MEGAlib has trouble with light curves at large absolute times: short bursts, and repeating light curves with periods below ~0.86 s (the number of repeats is stored in a 32-bit integer). Such library sources have a `sim_time_reference.txt` (made with `python -m cosi_sim.pipeline.time_reference`). Burst light curves are stored in times t − t_ref (`*_shifted.dat`), with each burst's own t_ref: the first orientation row kept for it, so the burst starts within the first second. Small times are needed because cosima finds the next photon time in a sloped light-curve bin by solving a quadratic in absolute time (ns); at large times the solution falls on a coarse grid, and a bright burst then emits photon after photon at the same time without the simulation advancing. Repeating light curves hold one cycle starting at 0 and are used as they are, so the first cycle starts at t_ref (the first orientation time). In any mode, these sources are simulated in t − t_ref:
-- **GRBs** use the `*_normed.ori` in the source directory.
+- **GRBs, particle events and other sources with their own orientation cut** (a single `*_normed.ori` in the source directory) use that file. A source with its own cut that is not a burst (the DC5 solar flares) runs in `time` mode over its cut: its light curve covers the cut, and it gets `num_sims` time chunks with equal expected photons (see below), or flux chunks with `flux` in the source list.
 - **Other sources** use the template orientation file shifted by t_ref. It is written once to `<sim_root>` and shared.
 
 Each job then runs `modify_sim_times(..., t_ref)`, so the events get their absolute times back, and revan, mimrec and cosipy work on `fixed_times`.
