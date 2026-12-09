@@ -212,7 +212,7 @@ DC4/sources/DarkMatter/Decay_gg_NFW <br />
 DC4/sources/DarkMatter/Decay_mass400 <br />
 
 ## Data Challenge 5 (DC5) <br />
-Blind DC5 mock dataset. See DC5/README.md before using these sources. <br />
+DC5 mock dataset. See DC5/README.md before using these sources. <br />
 DC5/sources/511/BB_511 <br />
 DC5/sources/511/LMC_511 <br />
 DC5/sources/511/M31_511 <br />
@@ -225,8 +225,7 @@ DC5/sources/Nucleosynthesis/26Al_Cyg_Region <br />
 DC5/sources/Nucleosynthesis/26Al_new_region <br />
 DC5/sources/Nucleosynthesis/60Fe_NE2001 <br />
 DC5/sources/Nucleosynthesis/nova_one_22Na <br />
-DC5/sources/Nucleosynthesis/Ti44_hidden_SNR <br />
-DC5/sources/Nucleosynthesis/Tycho <br />
+DC5/sources/Nucleosynthesis/Ti44_SNR_population <br />
 DC5/sources/Nucleosynthesis/USco <br />
 DC5/sources/Galactic/1E1740_twocompt <br />
 DC5/sources/Galactic/1RXSJ170849 <br />
@@ -242,10 +241,13 @@ DC5/sources/Galactic/MAXIJ1820 <br />
 DC5/sources/Galactic/nova_co_478keV <br />
 DC5/sources/Galactic/nova_co_511keV <br />
 DC5/sources/Galactic/nova_co_continuum <br />
+DC5/sources/Galactic/PSRB1259 <br />
 DC5/sources/Galactic/PSRB1509 <br />
 DC5/sources/Galactic/PWN_hard_source <br />
 DC5/sources/Extragalactic/3C273 <br />
 DC5/sources/Extragalactic/3C279_high <br />
+DC5/sources/Extragalactic/3C454p3_high <br />
+DC5/sources/Extragalactic/3C454p3_low <br />
 DC5/sources/Extragalactic/4C21p35_flare <br />
 DC5/sources/Extragalactic/4C21p35_noflare <br />
 DC5/sources/Extragalactic/IC_4329A <br />
@@ -269,6 +271,20 @@ DC5/sources/GRBs/MGF051103 <br />
 DC5/sources/GRBs/MGF180128A <br />
 DC5/sources/GRBs/MGF200415A <br />
 DC5/sources/GRBs/MgtBurst_bright_complex <br />
+DC5/sources/ParticleEvents/LOCLPAR0000 <br />
+DC5/sources/ParticleEvents/LOCLPAR0001 <br />
+DC5/sources/ParticleEvents/LOCLPAR0002 <br />
+DC5/sources/ParticleEvents/LOCLPAR0003 <br />
+DC5/sources/ParticleEvents/LOCLPAR0004 <br />
+DC5/sources/ParticleEvents/LOCLPAR0005 <br />
+DC5/sources/Solar/Solar_F01_C95 <br />
+DC5/sources/Solar/Solar_F02_C48 <br />
+DC5/sources/Solar/Solar_F03_C10 <br />
+DC5/sources/Solar/Solar_F04_X48 <br />
+DC5/sources/Solar/Solar_F05_C75 <br />
+DC5/sources/Solar/Solar_F06_C31 <br />
+DC5/sources/Solar/Solar_F07_M56 <br />
+DC5/sources/Solar/Solar_F08_C85 <br />
 
 ## Galactic Diffuse (Galdiff) <br />
 Galdiff/GalIC <br />
