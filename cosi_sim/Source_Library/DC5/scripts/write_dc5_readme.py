@@ -18,8 +18,11 @@ def lcrow(r):
         return f"| `{r['source']}` | {r['component']} | **CHECK** | not changed | {r['note']} |"
     return f"| `{r['source']}` | {r['component']} | correct | not changed | {r['note']} |"
 lc_bursts = [r for r in lcf if r["source"].startswith("DC5/sources/GRBs/")]
-lc_table = "\n".join(lcrow(r) for r in lcf if r not in lc_bursts)
+lc_solar = [r for r in lcf if r["source"].startswith("DC5/sources/Solar/")]
+lc_table = "\n".join(lcrow(r) for r in lcf if r not in lc_bursts and r not in lc_solar)
 lc_table += f"\n| `DC5/sources/GRBs/*` ({len(lc_bursts)} bursts) | all | correct | not changed | {lc_bursts[0]['note']} |"
+if lc_solar:
+    lc_table += f"\n| `DC5/sources/Solar/*` ({len(lc_solar)} flares) | all | correct | not changed | {lc_solar[0]['note']} |"
 n_lc_fix = sum(1 for r in rows if r[0] == "reused (bug-fixed)" and "Flux keyword" in r[3])
 
 def count(st): return sum(1 for r in rows if r[0] == st)
@@ -74,6 +77,13 @@ pe_rows = [f"| {r['Event']} | {(float(r['Start time (s)']) - gd['orientation_sta
            f"{float(r['Yaw (deg)']):.0f} ({float(r['Yaw change (deg)']):.0f}) |" for r in pe]
 pe_enr_place = json.load(open(os.path.join(ROOT, "sources", "ParticleEvents_enriched", "placement.json")))
 
+sol_dir = os.path.join(ROOT, "sources", "Solar")
+sol = list(csv.DictReader(open(os.path.join(sol_dir, "flares.csv"))))
+sol_rows = [f"| {r['event']} | {r['goes_class']} | {r['start_utc'][:10]} {r['start_utc'][11:19]} – {r['stop_utc'][11:19]} | {float(r['day']):.2f} | "
+            f"{float(r['sun_l_deg']):.2f}, {float(r['sun_b_deg']):.2f} | {float(r['flux_ph_cm2_s']):.4g} | {float(r['fluence_ph_cm2']):.4g} | "
+            + ("–" if float(r['polarization_fraction']) == 0 else f"{float(r['polarization_fraction']):g}, {float(r['polarization_angle_deg']):g}°") + " |"
+            for r in sol]
+
 txt = f"""# DC5 mock dataset — source definitions
 
 The DC5 mock dataset starts from the DC4 mock dataset (3 months, same orbit, orientation and backgrounds) and changes the source content:
@@ -88,6 +98,7 @@ The DC5 mock dataset starts from the DC4 mock dataset (3 months, same orbit, ori
 | GRBs (`GRB_bn*`): new time, spectrum and polarization | {count('GRB (modified)')} | all |
 | Magnetar bursts (`MGF*`, `MgtBurst*`): unchanged, half kept | {count('magnetar burst (unchanged)')} kept, {len(grb_removed)} removed | |
 | Particle events for the ACS (`ParticleEvents/`): new | {len(pe)} | |
+| Solar flares (`Solar/`): new | {len(sol)} | |
 
 Percentages refer to the non-GRB DC4 components. DC5 therefore has {n_non - n_rem - n_repl + n_new} non-GRB components, {count('GRB (modified)')} GRBs and {count('magnetar burst (unchanged)')} magnetar bursts.
 
@@ -97,7 +108,7 @@ Files:
 - `DC5_mock_dataset_src_list.txt` — the `src_list` for cosi-sim ({sum(1 for r in rows if r[0] not in ('removed', 'replaced') and r[2].startswith('DC')) + sum(r[2].count(',') for r in rows if r[0] not in ('removed', 'replaced') and r[2].startswith('DC'))} entries; checked with `Setup.setup_srcs()`).
 - `DC5_mock_dataset_manifest.md` — every component with its status, source path and what to do.
 - `DC5_build_log.json`, `DC5_draw.json`, `DC5_grb_draw.json`, `DC5_ti44_draw.json` — machine-readable record of the draws and of every change.
-- `scripts/` — `draw_dc5.py` (random split), `build_dc5.py` (writes the non-GRB `sources/` for this draw), `fix_magnetar_lightcurves.py` (period bug fix), `fix_lightcurve_fluxes.py` (light-curve Flux keywords; writes `lc_flux_check.json`), `draw_dc5_grbs.py` + `build_dc5_grbs.py` (GRBs; `grb_band.py` holds cosima's Band E0 rule, applied to the committed draw with `apply_grb_band_rule.py`), `make_sim_time_inputs.py` (time-shifted MEGAlib inputs for GRBs and magnetar bursts), `ori_tools.py` (orientation-file geometry), `mapflux.py` (integrates cosima 3D maps), `eq2gal.py` (RA/Dec → l, b), `write_manifest.py` (src_list, manifest and `manifest_rows.json`), `write_readmes.py` (per-source `README_DC5.md` for non-GRB sources), `write_dc5_readme.py` (this file), `dm/` (dark matter map and significance estimate), `particle_events/` (particle events for the ACS: the GRB group's generator with the frame fix, `place_events.py`, the ACS pilot), `ti44/` (44Ti SNR population: A. Anaya's population-synthesis maps and spectra, `build_ti44_population.py`). Order: draw_dc5 → build_dc5 → fix_magnetar_lightcurves → fix_lightcurve_fluxes → `python -m cosi_sim.pipeline.time_reference --ori <9-column ori> DC5/sources/Galactic/{{1RXSJ170849,magnetar2,PSRB1509}}` (repeating light curves in t − t_ref) → draw_dc5_grbs → build_dc5_grbs → make_sim_time_inputs → dm/run_dm_choice → dm/build_dc5_dm → ti44/build_ti44_population → particle_events/place_events.py (blind set, then enriched set; commands in `sources/ParticleEvents/README.md`) → write_manifest → write_readmes → write_dc5_readme.
+- `scripts/` — `draw_dc5.py` (random split), `build_dc5.py` (writes the non-GRB `sources/` for this draw), `fix_magnetar_lightcurves.py` (period bug fix), `fix_lightcurve_fluxes.py` (light-curve Flux keywords; writes `lc_flux_check.json`), `draw_dc5_grbs.py` + `build_dc5_grbs.py` (GRBs; `grb_band.py` holds cosima's Band E0 rule, applied to the committed draw with `apply_grb_band_rule.py`), `make_sim_time_inputs.py` (time-shifted MEGAlib inputs for GRBs and magnetar bursts), `ori_tools.py` (orientation-file geometry), `mapflux.py` (integrates cosima 3D maps), `eq2gal.py` (RA/Dec → l, b), `write_manifest.py` (src_list, manifest and `manifest_rows.json`), `write_readmes.py` (per-source `README_DC5.md` for non-GRB sources), `write_dc5_readme.py` (this file), `dm/` (dark matter map and significance estimate), `particle_events/` (particle events for the ACS: the GRB group's generator with the frame fix, `place_events.py`, the ACS pilot), `ti44/` (44Ti SNR population: A. Anaya's population-synthesis maps and spectra, `build_ti44_population.py`), `solar/` (solar flares: the Solar group's model, generator and inputs, `build_solar_sources.py`). Order: draw_dc5 → build_dc5 → fix_magnetar_lightcurves → fix_lightcurve_fluxes → `python -m cosi_sim.pipeline.time_reference --ori <9-column ori> DC5/sources/Galactic/{{1RXSJ170849,magnetar2,PSRB1509}}` (repeating light curves in t − t_ref) → draw_dc5_grbs → build_dc5_grbs → make_sim_time_inputs → dm/run_dm_choice → dm/build_dc5_dm → ti44/build_ti44_population → particle_events/place_events.py (blind set, then enriched set; commands in `sources/ParticleEvents/README.md`) → solar/build_solar_sources.py (then fix_lightcurve_fluxes again, for the flares' entries) → write_manifest → write_readmes → write_dc5_readme.
 - `sources/` — one directory per modified, bug-fixed or new source, each with a `README_DC5.md` describing the model, the change, and references.
 
 ## Reused sources (same source files)
@@ -191,6 +202,18 @@ New in DC5, from the COSI GRB group: magnetospheric particle events, to test tra
 **Simulation.** The events are in the src_list and are run in the automation's `acs` mode: one Cosima run per event with `PreTriggerMode EveryEventWithHits`, which keeps events with hits only in the BGO shields; its `.sim.gz` file is the input for the ACS light curves. With `particle_germanium: true` in the pipeline config, every event is also simulated with the standard trigger criteria through the full Compton chain, so it is in the germanium data too. Each event directory holds the inputs in times relative to its own t_ref (`sim_time_reference.txt`), made from the 1 s orientation file like the GRB inputs (`DC3_final_530km_3_month_with_slew_1sbins_GalacticEarth.ori`; an excerpt of its rows around the events gives the same files). The placement and attitude use the 15 s file with livetime, whose rows are identical to the 1 s ones at the same times.
 
 **Truth catalog and enriched set.** `sources/ParticleEvents/events.csv` lists every event with its parameters. `sources/ParticleEvents_enriched/` holds an enriched set that is not part of the blind dataset: the first week at 10× the default rates (local and distant events), with as many events as fit ({len(pe_enr)} of the {pe_enr_place['drawn']} drawn; names start with `E_`). See `sources/ParticleEvents/README.md` and `scripts/particle_events/`.
+
+## Solar flares (Request 16)
+
+New in DC5, from the COSI Solar group: eight solar flares (6 C, 1 M, 1 X class) over the three months. They share one photon spectrum (100–10000 keV: nuclear de-excitation template, 2.223 MeV neutron-capture line, annihilation/positronium template, thermal tail and a three-power-law bremsstrahlung continuum, normalised for an X4.8 flare following Shih et al. 2009) and one Gaussian light curve (1200 s, peak at 600 s, σ = 115.3 s). All components scale linearly with the GOES peak-flux label relative to X4.8. The Sun position is fixed at each flare's midpoint; polarization is constant in each flare.
+
+| Event | GOES | Start – stop (UTC, 2028) | Day | Sun (l, b) deg | Flux (ph/cm²/s, 100–10000 keV) | Fluence (ph/cm²) | Polarization (fraction, angle) |
+|---|---|---|---|---|---|---|---|
+{chr(10).join(sol_rows)}
+
+**Flux.** The `Flux` keyword is the time-averaged flux over the 1200 s light curve, and each light curve has mean 1 over its time range (checked), so the flux is correct as defined (see the light-curve flux table).
+
+**Inputs.** One directory per flare, `DC5/sources/Solar/<name>`, in the GRB convention: times relative to the flare's own t_ref (the flare start, the first row of its 1 s orientation cut; `sim_time_reference.txt`), so the light curve (`*_lightcurve_shifted.dat`) and orientation file (`*_cut_normed.ori`) run from 0 to 1200 s. The orientation cuts are identical to the 15 s file at its time steps; the flares have livetime (no SAA) throughout, the Sun is 0–44° off-axis and above the Earth horizon. The automation runs each flare in time mode over its own cut (time chunks with equal expected photons). The Solar group's package (all flares in one directory, a shifted edition with one common t_ref) was reorganised with `scripts/solar/build_solar_sources.py`; the model and inputs are unchanged. `sources/Solar/README.md`, `sources/Solar/flares.csv` and `scripts/solar/` (model description, generator, templates, slides) have the details.
 
 ## Light-curve bugs — what needs to be re-simulated
 From the [bug report](https://github.com/cositools/cosi-data-challenges/blob/develop/README.md#bug-report):

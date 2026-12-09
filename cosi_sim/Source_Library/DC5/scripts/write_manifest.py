@@ -185,6 +185,12 @@ for r in csv.DictReader(open(os.path.join(ROOT, "sources", "ParticleEvents", "ev
                  f"{r['Class']}, day {day:.2f}, {r['Lightcurve duration (s)']} s: simulate in acs mode (ACS, BGO-only events kept) "
                  "and, with particle_germanium: true, in the Compton data"))
 
+# Solar flares (Solar group, Request 16): eight flares from one model scaled by GOES class
+for r in csv.DictReader(open(os.path.join(ROOT, "sources", "Solar", "flares.csv"))):
+    rows.append(("solar flare (new)", r["source"], r["library_path"],
+                 f"GOES {r['goes_class']}, day {float(r['day']):.2f}, 1200 s: simulate DC5 source file with the time-shifted inputs "
+                 "(own t_ref and orientation cut, sim_time_reference.txt; time mode over the cut)" + lc_note(r["library_path"])))
+
 srcs = [r[2] for r in rows if r[0] not in ("removed", "replaced") and r[2].startswith("DC")]
 srcs = [x for r in srcs for x in r.split(", ")]
 with open(os.path.join(ROOT, "DC5_mock_dataset_src_list.txt"), "w") as f:

@@ -52,9 +52,12 @@ its post-processing makes one tra file of all their sims and runs mimrec, plots,
 
 Sources with normalized times (a sim_time_reference.txt in the library
 directory, see cosi_sim.pipeline.time_reference) are simulated in times t - t_ref
-in every mode: GRBs with their own normed orientation file, other sources with the
-template orientation file shifted by t_ref (written once to <sim_root>). Each job
-then adds t_ref back with modify_sim_times and runs revan on fixed_times.
+in every mode: sources with their own orientation cut in the library directory (a single
+*_normed.ori: GRBs, particle events, solar flares) with that file, other sources with the
+template orientation file shifted by t_ref (written once to <sim_root>). Each job then adds
+t_ref back with modify_sim_times and runs revan on fixed_times. A source with its own cut
+that is not a burst (e.g. a solar flare) runs in time mode over that cut: time chunks with
+equal expected photons over its light curve.
 
 A light curve that does not repeat must have the same start and stop times as the
 orientation file (bursts: lie inside it), and a repeating light curve must not need more
@@ -340,11 +343,18 @@ def gunzip_library_files(src, dry_run=False):
     return done
 
 
+def own_orientation(src):
+    """The source's own orientation cut in t - t_ref (the single *_normed.ori in its library
+    directory), or None."""
+    normed = sorted(glob.glob(os.path.join(LIBRARY, src, "*_normed.ori")))
+    return normed[0] if len(normed) == 1 else None
+
+
 def grb_inputs(src, cfg):
     lib_dir = os.path.join(LIBRARY, src)
-    normed = sorted(glob.glob(os.path.join(lib_dir, "*_normed.ori")))
-    if len(normed) == 1:
-        ori = normed[0]
+    ori = own_orientation(src)
+    if ori:
+        pass
     elif cfg["grb_orientation_file"]:
         ori = cfg["grb_orientation_file"]
     else:
@@ -781,8 +791,13 @@ def setup_source(src, mode, cfg, template_text, template, force=False, dry_run=F
         ori_range = orientation_time_range(grb_ori)
     else:
         t_ref = read_time_reference(os.path.join(LIBRARY, src))
-        o0, o1 = orientation_time_range(template["orientation_file"])
-        ori_range = (o0 - t_ref, o1 - t_ref) if t_ref is not None else (o0, o1)
+        # A source with its own orientation cut (e.g. a solar flare) is simulated over that cut:
+        grb_ori = own_orientation(src) if t_ref is not None else None
+        if grb_ori:
+            ori_range = orientation_time_range(grb_ori)
+        else:
+            o0, o1 = orientation_time_range(template["orientation_file"])
+            ori_range = (o0 - t_ref, o1 - t_ref) if t_ref is not None else (o0, o1)
 
     lc_flags = lightcurve_flags(lib_file, component)
     repeating_time = mode == "time" and any(lc_flags)
@@ -827,7 +842,7 @@ def setup_source(src, mode, cfg, template_text, template, force=False, dry_run=F
     keys = {"run_dir": run_dir, "src_list": [src], "num_sims": num_sims,
             "parallel_time_sims": mode == "time", "lightcurve": False,
             "mcosima": False, "clear_sims": True}
-    if single:
+    if grb_ori:
         local_ori = os.path.join(run_dir, os.path.basename(grb_ori))
         shutil.copy2(grb_ori, local_ori)
         keys["orientation_file"] = local_ori

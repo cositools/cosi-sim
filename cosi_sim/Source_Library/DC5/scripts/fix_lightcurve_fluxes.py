@@ -145,6 +145,19 @@ for path, (comps, verdict, short, note) in KEEP.items():
         check.append({"source": path, "component": c, "verdict": verdict, "short": short, "note": note})
 for name in sorted(os.listdir(os.path.join(DC5, "sources", "GRBs"))):
     check.append({"source": "DC5/sources/GRBs/" + name, "component": name, "verdict": BURSTS[0], "short": BURSTS[1], "note": BURSTS[2]})
+# Solar flares (Solar group): Flux is the time average over the 1200 s flare; check the light-curve mean.
+solar = os.path.join(DC5, "sources", "Solar")
+for name in sorted(os.listdir(solar)) if os.path.isdir(solar) else []:
+    d = os.path.join(solar, name)
+    if not os.path.isdir(d):
+        continue
+    text = open(os.path.join(d, name + ".source")).read()
+    lc = re.search(r"^\s*%s\.Lightcurve\s+File\s+\S+\s+(\S+)" % re.escape(name), text, re.M).group(1)
+    mean, span = lc_mean(os.path.join(d, lc))
+    assert abs(mean - 1) < 1e-6, (name, mean)
+    check.append({"source": "DC5/sources/Solar/" + name, "component": name, "verdict": "correct", "short": "flare average",
+                  "lc_mean": mean, "note": "time-averaged flux over the %g s flare (100-10000 keV), as stated in the solar group's "
+                  "source files and MODEL.txt; the light curve has mean %.6f over its time range" % (span, mean)})
 
 json.dump(log, open(logf, "w"), indent=1)
 json.dump(check, open(os.path.join(DC5, "lc_flux_check.json"), "w"), indent=1)

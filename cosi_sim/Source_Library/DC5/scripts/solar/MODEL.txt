@@ -1,0 +1,162 @@
+DC5 SUN MODEL: FIXED SHAPE WITH GOES-LABEL AMPLITUDE SCALING
+========================================================
+Edit PARAMETERS and EVENTS at the top of generate_sources.py.
+Python + NumPy recreates the Cosima spectrum, LC and source files.
+All component amplitudes below are FULL-1200-SECOND MEANS at Earth.
+Energy: keV. Differential photon flux: ph cm^-2 s^-1 keV^-1.
+
+F_X48(E) = f(E) + fline_22(E) + fvern(E) + fvth2(E) + f3pow(E)
+F_event(E,t) = scale_event * F_X48(E) * L(t - start_event)
+Integral[L(t) dt, 0..1200 s] = 1200 s; mean L = 1.
+Mean integrated photon flux * 1200 s = total photon fluence.
+All normalizations already use this mean; no further time factor is needed.
+
+1. NUCLEAR TEMPLATE: f(E) = A_nuc T_nuc(E)
+   A_nuc = 0.5046794981165423.
+   Text basis: templates/nuclear_unit.txt.
+   Original SolarSoft template: brd+nar_ap022_s400_theta60.sav.
+   Native function: f_template(..., /brd_nar_nuc).
+   The filename's theta60 is a solar-template model parameter.
+   The separate neutron-capture line below is added explicitly.
+
+2. NEUTRON-CAPTURE LINE: fline_22(E)
+   Integrated mean flux = 0.16654423437845897 ph cm^-2 s^-1.
+   Centroid mu = 2223 keV; sigma = 1 keV.
+   Ideal density = F_line/(sqrt(2*pi)*sigma)*exp[-0.5*((E-mu)/sigma)^2].
+   Text basis: templates/line2223_unit_sparse.txt.
+   Native f_line / gauss_intg averages over bins and truncates at +/-5 sigma.
+   The sparse unit-flux table retains the native IDL numerical values.
+   Omitted 0.1-keV bins are zero. Centroid and width are fixed for this basis.
+
+3. VERN TEMPLATE: fvern(E) = A_vern T_vern(E)
+   A_vern = 0.10093589962330847.
+   Text basis: templates/vern_unit.txt.
+   Original SolarSoft template: vern_50e3.sav.
+   Native function: f_template(..., /vern).
+   This is the adopted annihilation/positronium-region shape.
+
+4. THERMAL TAIL: fvth2(E) = EM49 T_thermal(E)
+   EM49 = 1.6654423437845896; kT = 2.8 keV; abundance = 1.
+   Text basis: templates/thermal_unit_EM49.txt.
+   Native function: f_vth(..., /full, /chianti).
+   This fixed-temperature basis is retained for exact input reproduction;
+   its contribution above 100 keV is negligible. Temperature is fixed here.
+
+5. THREE-POWER-LAW CONTINUUM: f3pow(E)
+   K = 33.30884687569179; pivot P = 50 keV.
+   gamma1 = 1.5, B1 = 25 keV; gamma2 = 3.2, B2 = 500 keV; gamma3 = 2.3.
+   C1 = (P/B1)^(gamma1-gamma2)
+   C2 = C1*(P/B2)^(gamma2-gamma3)
+   f3pow(E) = K*(P/E)^gamma1          E <= B1
+              K*C1*(P/E)^gamma2      B1 < E <= B2
+              K*C2*(P/E)^gamma3      E > B2
+   K is the extrapolated FIRST branch at P. Since P > B1, it is not the
+   actual total continuum density at 50 keV. This matches OSPEX f_3pow.
+   Python evaluates the continuum at the original IDL float32 bin centers.
+
+TEXT TABLES AND COSIMA SPECTRUM
+The model covers 100-10000 keV in nominal 0.1-keV bins.
+The text templates have columns:
+  E_low_keV  E_high_keV  differential_density_per_keV_per_unit_normalization
+The nuclear and Vernazza tables use native f_template amplitude = 1;
+the thermal table uses EM49 = 1; the line table uses unit integrated flux.
+These are already processed, rebinned, nonnegative shapes. Their native
+normalization is retained. Do not divide by bin width or renormalize them
+over the finite COSI band. Table headers identify source files and functions.
+
+Solar_spectrum.dat uses IP LinLin with DP energy_keV differential_density.
+Boundary nodes at 100 and 10000 keV retain the constant half-bin endpoints.
+One common X4.8 reference shape is supplied per clock folder. Cosima samples
+its normalized shape and uses the per-source .Flux as the absolute rate.
+The reference X4.8 mean 100-10000 keV flux is 52.442694479563336 ph cm^-2 s^-1.
+
+SHIH ET AL. (2009): NORMALIZATION USED FOR THE X4.8 REFERENCE
+Reference: Shih, Lin & Smith, ApJ Letters 698, L152-L157, Section 3,
+Figures 2-3 and Table 1. DOI: 10.1088/0004-637X/698/2/L152
+https://research.ssl.berkeley.edu/~ayshih/papers/Shih-etal_2009.pdf
+
+Define Phi22_corr as the flare-integrated 2.223-MeV line fluence corrected
+for attenuation in the SOLAR atmosphere, and Phi_br as the electron
+bremsstrahlung fluence integrated over 300-8500 keV. Both use ph cm^-2.
+Let S_GOES be the peak GOES 1-8 Angstrom flux in W m^-2. Shih reports:
+
+  Phi22_corr = 0.066 * Phi_br
+  Phi22_corr / (ph cm^-2) = 9.0e5 * [S_GOES / (W m^-2)]
+
+The second expression is the paper's 9.0e9 ph W^-1 coefficient converted
+from ph m^-2 to ph cm^-2. Its approximate GOES proportionality applies
+to gamma-bright flares with Phi22_corr >= approximately 50 ph cm^-2;
+it has about factor-two scatter. The C/M scaling here is a prescribed
+extension, not a measured universal GOES-to-gamma-ray relation.
+
+For X4.8, S_GOES = 4.8e-4 W m^-2, giving Phi22_corr approximately
+432 ph cm^-2 and Phi_br approximately 432/0.066 = 6545.45 ph cm^-2.
+
+For the adopted July-23-like solar attenuation, Table 1 gives observed
+and corrected line fluences 188.5 and 408 ph cm^-2. We adopt their ratio:
+
+  T_sun = 188.5/408 = 0.4620098039
+  Phi22_Earth = T_sun * Phi22_corr
+
+Thus the X4.8 target at Earth is approximately 199.588 ph cm^-2 in the
+line, or a 1200-s mean of 0.166324 ph cm^-2 s^-1. This solar-atmosphere
+assumption is part of the adopted spectrum; it is independent of the
+source's Galactic position and of satellite Earth occultation.
+
+The supplied defaults retain the previously chosen rounded amplitudes.
+The former line amplitude 0.33 and f3pow K=66 were converted to the
+full-1200-s mean with factor 0.5046794981165423, giving directly:
+
+  line mean flux = 0.16654423437845897 ph cm^-2 s^-1
+  f3pow K = 33.30884687569179
+
+Integrating these supplied bases over 1200 s gives approximately:
+  Phi22_Earth = 199.853 ph cm^-2
+  Phi_br(300-8500 keV) = 6573.83 ph cm^-2
+  (Phi22_Earth/T_sun)/Phi_br = 0.06580, compared with 0.066.
+These agree with the above normalization targets within 0.5%.
+The current parameters already represent the Earth-incident mean spectrum;
+do not apply T_sun or the historical mean-conversion factor again.
+Only the line and bremsstrahlung amplitudes were adjusted this way;
+the other adopted component strengths and all spectral shapes were retained.
+
+
+GOES SCALING AND POLARIZATION
+Ck -> k*1e-6 W/m2; Mk -> k*1e-5 W/m2; Xk -> k*1e-4 W/m2.
+scale_event = GOES_label_flux(event)/(4.8e-4 W/m2).
+All five component amplitudes share this scale; shapes remain fixed.
+This is a prescribed simulation scaling, not a universal gamma-ray/GOES law.
+PF/PA are constant in time and energy. PA follows the native MEGAlib galactic
+keyword convention. F04 uses PF=21%, native PA=45 deg (IAU 44.9982354 deg).
+For PF=0 the chosen PA has no physical effect. All event values are directly
+editable in EVENTS and are summarized in the supplied flare_manifest.csv.
+
+LIGHT CURVE AND CLOCKS
+lightcurve_shape.txt contains the common sampled Gaussian on elapsed 0-1200 s,
+normalized to mean one. Peak = 600 s; sigma approximately 115.30213132 s;
+FWHM approximately 271.51577007 s. Each event translates this same shape.
+Absolute edition: Unix UTC seconds.
+Shifted edition: absolute seconds minus T_REF = 1835487300.0, the first time
+of the FULL original three-month ori. LC and ori use the same subtraction.
+Restore absolute event times by adding T_REF once. Time translations use
+Decimal to retain the supplied precision. Each native ori cut has 1201
+boundary records for a 1200-s interval; angular samples are retained.
+
+MODEL ORIGINS AND ONLINE REFERENCES
+The adopted model was inspired by the RHESSI 2002-07-23 X4.8 flare, with
+prescribed Shih-2009-motivated line/continuum normalizations. It is a fixed
+simulation spectrum, not a new time-resolved reconstruction of that flare.
+The supplied tables are fixed exports from the adopted SolarSoft calculation.
+
+SolarSoft OSPEX database:
+https://hesperia.gsfc.nasa.gov/ssw/packages/xray/dbase/
+Nuclear template:
+https://hesperia.gsfc.nasa.gov/ssw/packages/xray/dbase/brd%2Bnar_ap022_s400_theta60.sav
+Vern template:
+https://hesperia.gsfc.nasa.gov/ssw/packages/xray/dbase/vern_50e3.sav
+Native functions f_template.pro, f_3pow.pro, f_line.pro and f_vth.pro:
+https://hesperia.gsfc.nasa.gov/ssw/packages/xray/idl/
+Nuclear-template normalization notes:
+https://hesperia.gsfc.nasa.gov/ssw/packages/xray/dbase/nuclear_template_normalization_readme.txt
+GOES classification:
+https://www.spaceweather.gov/content/space-weather-glossary

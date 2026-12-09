@@ -260,5 +260,69 @@
   "verdict": "correct",
   "short": "burst average",
   "note": "average photon flux over the burst: stated in the GRB and magnetar-flare source files; the short-burst flux is the integral of its burst spectral fit (Li et al. 2021). Each burst is one run over its light curve"
+ },
+ {
+  "source": "DC5/sources/Solar/Solar_F01_C95",
+  "component": "Solar_F01_C95",
+  "verdict": "correct",
+  "short": "flare average",
+  "lc_mean": 1.0,
+  "note": "time-averaged flux over the 1200 s flare (100-10000 keV), as stated in the solar group's source files and MODEL.txt; the light curve has mean 1.000000 over its time range"
+ },
+ {
+  "source": "DC5/sources/Solar/Solar_F02_C48",
+  "component": "Solar_F02_C48",
+  "verdict": "correct",
+  "short": "flare average",
+  "lc_mean": 1.0,
+  "note": "time-averaged flux over the 1200 s flare (100-10000 keV), as stated in the solar group's source files and MODEL.txt; the light curve has mean 1.000000 over its time range"
+ },
+ {
+  "source": "DC5/sources/Solar/Solar_F03_C10",
+  "component": "Solar_F03_C10",
+  "verdict": "correct",
+  "short": "flare average",
+  "lc_mean": 1.0,
+  "note": "time-averaged flux over the 1200 s flare (100-10000 keV), as stated in the solar group's source files and MODEL.txt; the light curve has mean 1.000000 over its time range"
+ },
+ {
+  "source": "DC5/sources/Solar/Solar_F04_X48",
+  "component": "Solar_F04_X48",
+  "verdict": "correct",
+  "short": "flare average",
+  "lc_mean": 1.0,
+  "note": "time-averaged flux over the 1200 s flare (100-10000 keV), as stated in the solar group's source files and MODEL.txt; the light curve has mean 1.000000 over its time range"
+ },
+ {
+  "source": "DC5/sources/Solar/Solar_F05_C75",
+  "component": "Solar_F05_C75",
+  "verdict": "correct",
+  "short": "flare average",
+  "lc_mean": 1.0,
+  "note": "time-averaged flux over the 1200 s flare (100-10000 keV), as stated in the solar group's source files and MODEL.txt; the light curve has mean 1.000000 over its time range"
+ },
+ {
+  "source": "DC5/sources/Solar/Solar_F06_C31",
+  "component": "Solar_F06_C31",
+  "verdict": "correct",
+  "short": "flare average",
+  "lc_mean": 1.0,
+  "note": "time-averaged flux over the 1200 s flare (100-10000 keV), as stated in the solar group's source files and MODEL.txt; the light curve has mean 1.000000 over its time range"
+ },
+ {
+  "source": "DC5/sources/Solar/Solar_F07_M56",
+  "component": "Solar_F07_M56",
+  "verdict": "correct",
+  "short": "flare average",
+  "lc_mean": 1.0,
+  "note": "time-averaged flux over the 1200 s flare (100-10000 keV), as stated in the solar group's source files and MODEL.txt; the light curve has mean 1.000000 over its time range"
+ },
+ {
+  "source": "DC5/sources/Solar/Solar_F08_C85",
+  "component": "Solar_F08_C85",
+  "verdict": "correct",
+  "short": "flare average",
+  "lc_mean": 1.0,
+  "note": "time-averaged flux over the 1200 s flare (100-10000 keV), as stated in the solar group's source files and MODEL.txt; the light curve has mean 1.000000 over its time range"
  }
 ]
