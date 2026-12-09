@@ -1,0 +1,35 @@
+# Define DC5 sim settings (optimizes sim time):
+DefaultRangeCut 0.005
+Region Spacecraft
+Spacecraft.Volume SCbody
+Spacecraft.RangeCut 1.
+
+Region Pipebody
+Pipebody.Volume PIPbody
+Pipebody.RangeCut 1.
+
+DataChallenge.Source               Solar_F03_C10
+Solar_F03_C10.ParticleType    1
+Solar_F03_C10.Beam            FarFieldPointSource 0 0
+
+# Orientation: Sun direction at the flare midpoint (2028-03-23T19:33:27Z), fixed during the flare
+Solar_F03_C10.Orientation     Galactic Fixed -60.026456892245 102.943057606312
+
+# Spectrum: shared X4.8 reference shape, 100-10000 keV (the Flux sets the rate)
+Solar_F03_C10.Spectrum        File Solar_spectrum.dat
+
+# Average photon flux in photon/cm2/s, 100-10000 keV: the time average over the 1200 s light curve
+# (GOES C1.0: 0.00208333 x the X4.8 reference flux 52.44269448)
+Solar_F03_C10.Flux            1.0925561349909028e-01
+
+# Polarization: fraction in [0,1], angle in [0,180] (MEGAlib galactic convention); constant during the flare
+Solar_F03_C10.Polarization galactic 0.30000000 60.00000000
+
+# Lightcurve
+# Light-curve times are relative to t_ref = 1837452207.0 (unix s, flare start = first orientation row).
+# Simulate with DC4_final_530km_3_month_with_slew_1sbins_GalacticEarth_SAA_cut_normed.ori and add t_ref to the simulated times afterwards.
+# Original light curve (absolute unix times): Solar_F03_C10_lightcurve.dat; see sim_time_reference.txt.
+Solar_F03_C10.Lightcurve     File false  Solar_F03_C10_lightcurve_shifted.dat
+
+# Earth occultation:
+Solar_F03_C10.EarthOccultation false
