@@ -2,7 +2,7 @@
 """
 Set up cosi-sim simulation directories for a list of library sources.
 
-    python setup_sims.py -c pipeline_config.yaml DC5/sources/Galactic/cygX3 ...
+    python setup_sims.py -c pipeline_config.yaml DC4/sources/Galactic/cygX3 ...
     python setup_sims.py -c pipeline_config.yaml --list sources.txt
     python setup_sims.py -c pipeline_config.yaml --list sources.txt --dry-run
 
@@ -44,7 +44,7 @@ Modes (chosen automatically):
           flux (Flux x chunk mean / mean of the light curve), and the chunks are chosen
           with equal expected photons, so times without emission get no chunk.
 
-A source with more than one component and a repeating light curve (e.g. DC4 Crab, DC5 PSRB1509)
+A source with more than one component and a repeating light curve (e.g. DC4 Crab)
 is split: each component is set up as its own run in <sim_root>/<class>/<name>__<component>
 (only that component in its source file; its own mode and chunking, the source-list mode
 applies to all), and <sim_root>/<class>/<name> combines them: when all components are checked,
@@ -79,6 +79,7 @@ import yaml
 
 import cosi_sim
 from cosi_sim.pipeline.sim_setup import Setup
+from cosi_sim.pipeline import source_list
 from cosi_sim.pipeline.make_orientation_bins import make_bins
 from cosi_sim.pipeline.lightcurve_chunks import LightCurveError, write_chunks, write_repeating_chunks
 from cosi_sim.pipeline.time_reference import (check_lightcurves, lightcurve_time_range, lightcurves,
@@ -759,9 +760,8 @@ def setup_source(src, mode, cfg, template_text, template, force=False, dry_run=F
     lib_file = library_source_file(src)
     if not os.path.isfile(lib_file):
         raise SetupError("not in the source library (%s not found)" % lib_file)
-    with open(os.path.join(LIBRARY, "master_source_list.txt")) as f:
-        if src not in eval(f.read()):
-            raise SetupError("not in Source_Library/master_source_list.txt")
+    if src not in source_list.read_source_list(LIBRARY):
+        raise SetupError("not in Source_Library/master_source_list.txt (or Source_Library/DC5/source_list.txt)")
 
     auto = mode is None
     mode = mode or ("time" if component else detect_mode(src))
@@ -986,7 +986,7 @@ def setup_source(src, mode, cfg, template_text, template, force=False, dry_run=F
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("-c", "--config", required=True, help="pipeline_config.yaml")
-    p.add_argument("sources", nargs="*", help="library paths, e.g. DC5/sources/Galactic/cygX3")
+    p.add_argument("sources", nargs="*", help="library paths, e.g. DC4/sources/Galactic/cygX3")
     p.add_argument("--list", help="file with one library path per line (optional mode after it)")
     p.add_argument("--force", action="store_true", help="redo sources that are already set up")
     p.add_argument("--dry-run", action="store_true", help="show what would be done")
