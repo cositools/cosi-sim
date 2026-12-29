@@ -2,3 +2,4 @@ cosi_dc.egg-info
 __pycache__
 crossections*
 *.pyc
+cosi_sim/Source_Library/DC5/

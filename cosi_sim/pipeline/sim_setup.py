@@ -2,6 +2,7 @@
 import os,sys,shutil 
 import yaml
 import cosi_sim
+from cosi_sim.pipeline.source_list import read_source_list
 from cosi_sim.pipeline.time_reference import check_lightcurves, is_burst_source, orientation_time_range
 
 class Setup:
@@ -36,9 +37,7 @@ class Setup:
             raise TypeError("Input sources must be a list!")
 
         # Check that input sources are included in library:
-        master_list_file = os.path.join(self.sim_dir, "Source_Library", "master_source_list.txt")
-        f = open(master_list_file,"r")
-        master_list = eval(f.read())
+        master_list = read_source_list(os.path.join(self.sim_dir, "Source_Library"))
         for each in self.src_list:
             if each not in master_list:
                 print()

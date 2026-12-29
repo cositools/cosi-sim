@@ -30,11 +30,9 @@ python run_pipeline.py status /path/to/simulations   # with live checks of the s
 `sources.txt` has one library path per line; `#` starts a comment, and an optional second word forces the mode:
 
 ```
-DC5/sources/Galactic/cygX3
-DC5/sources/Galactic/magnetar2
-DC5/sources/GRBs/bn081207680
-DC5/sources/ParticleEvents/LOCLPAR0000
-DC5/sources/Galactic/1RXSJ170849   flux
+DC4/sources/Galactic/cygX3
+DC4/sources/Galactic/magnetar2
+DC4/sources/Galactic/1RXSJ170849   flux
 ```
 
 Sources can also be given on the command line instead of `--list`.
@@ -54,7 +52,7 @@ Each sim runs exactly the steps of `run_sims.py`: `define_sim()`, `run_cosima(se
 
 ## Sources with several components
 
-A source whose file has more than one component and a repeating light curve (e.g. `DC4/sources/Galactic/Crab`: the nebula and three pulsar components; `DC5/sources/Galactic/PSRB1509`: three pulsed bands) is split automatically. Each component is set up as its own run, `<class>/<source>__<component>`, with only that component in its source file and its own mode and chunking: a mode after the source in the source list applies to every component, otherwise each component runs in time chunks.
+A source whose file has more than one component and a repeating light curve (e.g. `DC4/sources/Galactic/Crab`: the nebula and three pulsar components) is split automatically. Each component is set up as its own run, `<class>/<source>__<component>`, with only that component in its source file and its own mode and chunking: a mode after the source in the source list applies to every component, otherwise each component runs in time chunks.
 
 The run `<class>/<source>` combines them. It has no simulations of its own; `submit` submits its components (also when you give only `<class>/<source>`), and `status`, `check`, `resubmit` and `cancel` on it act on the components. Each component's post-processing job only checks its sims (resubmitting failures). The last component to finish runs the combined steps in `<class>/<source>`: `merge` (a tra file listing the tra files of every sim of every component), then mimrec + overflow filter, plots, cosipy and copy as for any other source, so there is one extracted tra file and one final file for the source. If a component is resubmitted, the combined steps run again once it is done. To run them by hand: `run_pipeline.py finish <class>/<source>`.
 
@@ -64,7 +62,7 @@ Every simulation job runs under `watch_logs.py`, which adds up the sizes of the 
 
 ## Particle events (ACS)
 
-Particle events (e.g. `DC5/sources/ParticleEvents/`) are for the ACS (BGO shield) light curves. In `acs` mode the event is simulated like a burst, with the geometry of the inputs template and `PreTriggerMode EveryEventWithHits` in the Cosima source file, so events with hits only in the BGO shields are kept. There is no revan, mimrec or cosipy: `finish` checks that the time-fixed `fixed_times.inc1.id1.sim.gz` is complete and copies it to `<products_dir>/ACS/<class>/<event>.inc1.id1.sim.gz`.
+Particle events (sources under a `ParticleEvents*` category) are for the ACS (BGO shield) light curves. In `acs` mode the event is simulated like a burst, with the geometry of the inputs template and `PreTriggerMode EveryEventWithHits` in the Cosima source file, so events with hits only in the BGO shields are kept. There is no revan, mimrec or cosipy: `finish` checks that the time-fixed `fixed_times.inc1.id1.sim.gz` is complete and copies it to `<products_dir>/ACS/<class>/<event>.inc1.id1.sim.gz`.
 
 With `particle_germanium: true` in the config, `setup_sims.py` also sets up every particle event in `grb` mode (standard trigger criteria), in `<sim_root>/<class>_Ge/<event>`. That run goes through the full chain (revan, mimrec, cosipy), so the event is in the Compton data as well. The default is `false` (ACS only).
 
@@ -73,7 +71,7 @@ Particle events are bright (many electrons, each tracked through the spacecraft)
 ## Light curves
 
 **Times relative to t_ref.** MEGAlib has trouble with light curves at large absolute times: short bursts, and repeating light curves with periods below ~0.86 s (the number of repeats is stored in a 32-bit integer). Such library sources have a `sim_time_reference.txt` (made with `python -m cosi_sim.pipeline.time_reference`). Burst light curves are stored in times t − t_ref (`*_shifted.dat`), with each burst's own t_ref: the first orientation row kept for it, so the burst starts within the first second. Small times are needed because cosima finds the next photon time in a sloped light-curve bin by solving a quadratic in absolute time (ns); at large times the solution falls on a coarse grid, and a bright burst then emits photon after photon at the same time without the simulation advancing. Repeating light curves hold one cycle starting at 0 and are used as they are, so the first cycle starts at t_ref (the first orientation time). In any mode, these sources are simulated in t − t_ref:
-- **GRBs, particle events and other sources with their own orientation cut** (a single `*_normed.ori` in the source directory) use that file. A source with its own cut that is not a burst (the DC5 solar flares) runs in `time` mode over its cut: its light curve covers the cut, and it gets `num_sims` time chunks with equal expected photons (see below), or flux chunks with `flux` in the source list.
+- **GRBs, particle events and other sources with their own orientation cut** (a single `*_normed.ori` in the source directory) use that file. A source with its own cut that is not a burst (e.g. a solar flare) runs in `time` mode over its cut: its light curve covers the cut, and it gets `num_sims` time chunks with equal expected photons (see below), or flux chunks with `flux` in the source list.
 - **Other sources** use the template orientation file shifted by t_ref. It is written once to `<sim_root>` and shared.
 
 Each job then runs `modify_sim_times(..., t_ref)`, so the events get their absolute times back, and revan, mimrec and cosipy work on `fixed_times`.
